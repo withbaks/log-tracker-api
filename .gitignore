@@ -8,7 +8,7 @@
 .env.*.local
 
 # logs
-logs
+/logs
 *.log
 npm-debug.log*
 
