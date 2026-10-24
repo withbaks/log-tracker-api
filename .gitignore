@@ -1,0 +1,28 @@
+# compiled
+/dist
+/node_modules
+
+# env
+.env
+.env.local
+.env.*.local
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# tests
+/coverage
+
+# prisma
+/prisma/*.db
+/prisma/*.db-journal
+/prisma/*.db-wal
+/prisma/*.db-shm
+
+# os / ide
+.DS_Store
+.idea
+.vscode
+*.swp

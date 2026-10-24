@@ -1,0 +1,37 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Workspace {
+  id           String     @id @default(cuid())
+  name         String
+  apiKeyHash   String     @unique
+  apiKeyPrefix String
+  lastLogAt    DateTime?
+  logCount     Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  logs         LogEntry[]
+}
+
+model LogEntry {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  timestamp   DateTime
+  receivedAt  DateTime  @default(now())
+  level       String
+  message     String
+  service     String    @default("app")
+  metadata    String    @default("{}")
+
+  @@index([workspaceId, timestamp])
+  @@index([workspaceId, receivedAt])
+  @@index([workspaceId, level])
+  @@index([workspaceId, service])
+}
