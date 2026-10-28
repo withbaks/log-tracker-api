@@ -28,9 +28,9 @@ type ListQuery = {
 export class LogsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(workspaceId: string, query: ListQuery) {
+  async list(projectId: string, query: ListQuery) {
     const limit = this.parseLimit(query.limit);
-    const filters = this.buildFilters(workspaceId, query);
+    const filters = this.buildFilters(projectId, query);
     const cursor = this.decodeCursor(query.cursor);
 
     const rows = await this.prisma.logEntry.findMany({
@@ -64,9 +64,9 @@ export class LogsService {
     };
   }
 
-  async getOne(workspaceId: string, logId: string): Promise<PublicLog> {
+  async getOne(projectId: string, logId: string): Promise<PublicLog> {
     const row = await this.prisma.logEntry.findFirst({
-      where: { id: logId, workspaceId },
+      where: { id: logId, projectId },
     });
     if (!row) {
       throw new NotFoundException({
@@ -98,10 +98,10 @@ export class LogsService {
   }
 
   private buildFilters(
-    workspaceId: string,
+    projectId: string,
     query: ListQuery,
   ): Prisma.LogEntryWhereInput {
-    const where: Prisma.LogEntryWhereInput = { workspaceId };
+    const where: Prisma.LogEntryWhereInput = { projectId };
 
     if (query.q?.trim()) {
       if (query.q.trim().length > 200) {

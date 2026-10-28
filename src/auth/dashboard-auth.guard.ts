@@ -1,49 +1,102 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
+import { PrismaService } from '../prisma/prisma.service';
 
-type DashboardPayload = {
+type UserPayload = {
   sub?: string;
+  typ?: string;
+};
+
+type AuthedRequest = Request & {
+  userId?: string;
+  orgRole?: 'owner' | 'member';
 };
 
 @Injectable()
 export class DashboardAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly prisma: PrismaService,
+  ) {}
 
-  canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest<Request>();
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    const request = context.switchToHttp().getRequest<AuthedRequest>();
     const token = this.readBearer(request.headers.authorization);
     if (!token) {
       throw new UnauthorizedException({
         error: 'unauthorized',
-        message: 'A dashboard token is required.',
+        message: 'Sign in to continue.',
       });
     }
 
-    let payload: DashboardPayload;
+    let payload: UserPayload;
     try {
-      payload = this.jwt.verify<DashboardPayload>(token);
+      payload = this.jwt.verify<UserPayload>(token);
     } catch {
       throw new UnauthorizedException({
         error: 'unauthorized',
-        message: 'Dashboard session is invalid or expired.',
+        message: 'Session is invalid or expired.',
       });
     }
 
-    const workspaceId = this.workspaceIdFromRequest(request);
-    if (!payload.sub || !workspaceId || payload.sub !== workspaceId) {
+    if (payload.typ !== 'user' || !payload.sub) {
       throw new UnauthorizedException({
         error: 'unauthorized',
-        message: 'Dashboard session does not match this workspace.',
+        message: 'Sign in to continue.',
       });
     }
 
-    request.params.workspaceId = workspaceId;
+    request.userId = payload.sub;
+    const organizationId = this.param(request, 'organizationId') ?? this.param(request, 'id');
+    if (!organizationId) {
+      return true;
+    }
+
+    const membership = await this.prisma.organizationMember.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: payload.sub,
+          organizationId,
+        },
+      },
+    });
+    if (!membership) {
+      throw new ForbiddenException({
+        error: 'forbidden',
+        message: 'You are not a member of this team.',
+      });
+    }
+
+    request.orgRole = membership.role === 'owner' ? 'owner' : 'member';
+    request.params.organizationId = organizationId;
+
+    const projectId = this.param(request, 'projectId');
+    if (!projectId || membership.role === 'owner') {
+      return true;
+    }
+
+    const assigned = await this.prisma.projectMember.findUnique({
+      where: {
+        userId_projectId: {
+          userId: payload.sub,
+          projectId,
+        },
+      },
+    });
+    if (!assigned) {
+      throw new ForbiddenException({
+        error: 'forbidden',
+        message: 'You are not assigned to this project.',
+      });
+    }
+
     return true;
   }
 
@@ -58,8 +111,8 @@ export class DashboardAuthGuard implements CanActivate {
     return token;
   }
 
-  private workspaceIdFromRequest(request: Request): string | undefined {
-    const value = request.params.workspaceId ?? request.params.id;
+  private param(request: Request, key: string): string | undefined {
+    const value = request.params[key];
     return typeof value === 'string' ? value : undefined;
   }
 }

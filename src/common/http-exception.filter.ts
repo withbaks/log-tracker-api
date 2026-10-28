@@ -72,9 +72,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
     }
 
     const record = payload as Record<string, unknown>;
-    const message = this.safeMessage(record.message) ?? this.defaultMessage(status);
+    const rawMessage = this.safeMessage(record.message);
+    const message = this.friendlyMessage(status, rawMessage);
     const error =
-      typeof record.error === 'string' ? record.error : this.errorCode(status);
+      typeof record.error === 'string' && record.error !== 'ThrottlerException'
+        ? record.error
+        : this.errorCode(status);
     const details = record.details;
 
     return details === undefined
@@ -122,18 +125,31 @@ export class AllExceptionsFilter implements ExceptionFilter {
     return 'request_failed';
   }
 
+  private friendlyMessage(status: number, message?: string): string {
+    if (
+      status === HttpStatus.TOO_MANY_REQUESTS ||
+      (message && /throttler|too many requests/i.test(message))
+    ) {
+      return 'Too many refreshes. Wait a moment and try again.';
+    }
+    return message ?? this.defaultMessage(status);
+  }
+
   private defaultMessage(status: number): string {
     if (status === HttpStatus.UNAUTHORIZED) {
       return 'Authentication failed.';
     }
     if (status === HttpStatus.FORBIDDEN) {
-      return 'You cannot access this workspace.';
+      return 'You cannot access this team.';
     }
     if (status === HttpStatus.NOT_FOUND) {
       return 'Resource not found.';
     }
     if (status === HttpStatus.BAD_REQUEST) {
       return 'Request is malformed.';
+    }
+    if (status === HttpStatus.TOO_MANY_REQUESTS) {
+      return 'Too many refreshes. Wait a moment and try again.';
     }
     return 'Request failed.';
   }

@@ -34,13 +34,13 @@ async function bootstrap() {
   app.use(helmet());
   app.use(json({ limit: '256kb' }));
   app.enableCors({
-    origin: (process.env.FRONTEND_URL ?? 'http://localhost:3000')
+    origin: (process.env.FRONTEND_URL ?? 'http://localhost:3000,http://127.0.0.1:3000')
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Api-Key'],
-    methods: ['GET', 'POST', 'OPTIONS'],
+    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
   });
   app.useGlobalPipes(
     new ValidationPipe({

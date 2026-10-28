@@ -1,15 +1,15 @@
 import { Transform } from 'class-transformer';
 import { IsString, MinLength } from 'class-validator';
 
-export class OpenWorkspaceDto {
+export class OpenOrganizationDto {
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString()
-  @MinLength(1, { message: 'workspaceId is required.' })
-  workspaceId!: string;
+  @MinLength(1, { message: 'organizationId is required.' })
+  organizationId!: string;
 
   @IsString()
-  @MinLength(1, { message: 'apiKey is required.' })
-  apiKey!: string;
+  @MinLength(1, { message: 'accessKey is required.' })
+  accessKey!: string;
 }

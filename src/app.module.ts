@@ -6,18 +6,20 @@ import { AuthModule } from './auth/auth.module';
 import { HealthController } from './health/health.controller';
 import { IngestModule } from './ingest/ingest.module';
 import { LogsModule } from './logs/logs.module';
+import { OrganizationsModule } from './organizations/organizations.module';
 import { PrismaModule } from './prisma/prisma.module';
-import { WorkspacesModule } from './workspaces/workspaces.module';
+import { ProjectsModule } from './projects/projects.module';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     ThrottlerModule.forRoot({
-      throttlers: [{ ttl: 60_000, limit: 120 }],
+      throttlers: [{ ttl: 60_000, limit: 400 }],
     }),
     PrismaModule,
     AuthModule,
-    WorkspacesModule,
+    OrganizationsModule,
+    ProjectsModule,
     LogsModule,
     IngestModule,
   ],

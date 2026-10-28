@@ -13,7 +13,7 @@ import { extractApiKey } from '../common/crypto';
 import { fieldError, invalidPayload } from '../common/validation';
 import { LogsService, type PublicLog } from '../logs/logs.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { WorkspacesService } from '../workspaces/workspaces.service';
+import { ProjectsService } from '../projects/projects.service';
 
 type ParsedLog = {
   timestamp: Date;
@@ -29,12 +29,12 @@ export class IngestService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly workspaces: WorkspacesService,
+    private readonly projects: ProjectsService,
     private readonly logs: LogsService,
   ) {}
 
   async ingest(
-    workspaceId: string,
+    projectId: string,
     authorization: string | undefined,
     apiKeyHeader: string | undefined,
     body: unknown,
@@ -43,14 +43,11 @@ export class IngestService {
     if (!apiKey) {
       throw new UnauthorizedException({
         error: 'invalid_api_key',
-        message: 'Provide the workspace API key as a Bearer token or X-Api-Key header.',
+        message: 'Provide the project API key as a Bearer token or X-Api-Key header.',
       });
     }
 
-    const workspace = await this.workspaces.authenticateApiKey(
-      workspaceId,
-      apiKey,
-    );
+    const project = await this.projects.authenticateApiKey(projectId, apiKey);
     const parsed = this.parseBody(body);
     const receivedAt = new Date();
 
@@ -59,7 +56,7 @@ export class IngestService {
         parsed.map((entry) =>
           tx.logEntry.create({
             data: {
-              workspaceId: workspace.id,
+              projectId: project.id,
               timestamp: entry.timestamp,
               receivedAt,
               level: entry.level,
@@ -71,8 +68,8 @@ export class IngestService {
         ),
       );
 
-      await tx.workspace.update({
-        where: { id: workspace.id },
+      await tx.project.update({
+        where: { id: project.id },
         data: {
           lastLogAt: receivedAt,
           logCount: { increment: rows.length },
@@ -83,7 +80,7 @@ export class IngestService {
     });
 
     this.logger.log(
-      `accepted ${created.length} log(s) for workspace ${workspace.id}`,
+      `accepted ${created.length} log(s) for project ${project.id}`,
     );
 
     return {

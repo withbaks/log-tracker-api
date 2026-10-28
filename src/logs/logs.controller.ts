@@ -1,15 +1,22 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { SkipThrottle } from '@nestjs/throttler';
 import { DashboardAuthGuard } from '../auth/dashboard-auth.guard';
+import { ProjectsService } from '../projects/projects.service';
 import { LogsService } from './logs.service';
 
-@Controller('workspaces/:workspaceId/logs')
+@Controller('organizations/:organizationId/projects/:projectId/logs')
 @UseGuards(DashboardAuthGuard)
+@SkipThrottle()
 export class LogsController {
-  constructor(private readonly logs: LogsService) {}
+  constructor(
+    private readonly logs: LogsService,
+    private readonly projects: ProjectsService,
+  ) {}
 
   @Get()
-  list(
-    @Param('workspaceId') workspaceId: string,
+  async list(
+    @Param('organizationId') organizationId: string,
+    @Param('projectId') projectId: string,
     @Query('q') q?: string,
     @Query('level') level?: string,
     @Query('service') service?: string,
@@ -18,7 +25,8 @@ export class LogsController {
     @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ) {
-    return this.logs.list(workspaceId, {
+    await this.projects.requireInOrg(organizationId, projectId);
+    return this.logs.list(projectId, {
       q,
       level,
       service,
@@ -30,10 +38,12 @@ export class LogsController {
   }
 
   @Get(':logId')
-  getOne(
-    @Param('workspaceId') workspaceId: string,
+  async getOne(
+    @Param('organizationId') organizationId: string,
+    @Param('projectId') projectId: string,
     @Param('logId') logId: string,
   ) {
-    return this.logs.getOne(workspaceId, logId);
+    await this.projects.requireInOrg(organizationId, projectId);
+    return this.logs.getOne(projectId, logId);
   }
 }
