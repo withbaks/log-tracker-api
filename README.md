@@ -4,13 +4,13 @@ HTTP ingest API and team/project backend for ProdTruth, a small log tracking too
 
 ## Stack
 
-This service is **NestJS + Prisma + SQLite**. The dashboard is a separate Next.js app in `log-tracker`.
+This service is **NestJS + Prisma + PostgreSQL**. The dashboard is a separate Next.js app in `log-tracker`.
 
 NestJS is the better fit for this first version (vs Go) because:
 
 - The ingest contract needs structured validation and stable JSON error shapes
 - Dashboard auth, team settings, and log queries sit beside ingest in one TypeScript codebase
-- Prisma + SQLite keeps local setup to a single migrate command, with a clear path to Postgres later
+- Prisma + Postgres keeps local setup to a single migrate command, and matches Render hosting
 
 Go would be a strong later choice if ingest volume becomes the bottleneck. The HTTP contract is small enough to rewrite without changing the frontend.
 
@@ -32,7 +32,7 @@ The API listens on `http://localhost:3001` by default.
 | `PORT` | HTTP port |
 | `FRONTEND_URL` | CORS origin for the Next.js app |
 | `PUBLIC_API_URL` | Public base URL used to build ingest URLs |
-| `DATABASE_URL` | Prisma SQLite file, for example `file:./dev.db` |
+| `DATABASE_URL` | Postgres connection string, for example `postgresql://USER:PASSWORD@localhost:5432/prodtruth` |
 | `JWT_SECRET` | Signs dashboard session tokens |
 | `API_KEY_PEPPER` | Mixed into API key hashes |
 
