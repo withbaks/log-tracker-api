@@ -17,6 +17,7 @@ type UserPayload = {
 type AuthedRequest = Request & {
   userId?: string;
   orgRole?: 'owner' | 'member';
+  projectRole?: 'admin' | 'member';
 };
 
 @Injectable()
@@ -78,7 +79,11 @@ export class DashboardAuthGuard implements CanActivate {
     request.params.organizationId = organizationId;
 
     const projectId = this.param(request, 'projectId');
-    if (!projectId || membership.role === 'owner') {
+    if (!projectId) {
+      return true;
+    }
+    if (membership.role === 'owner') {
+      request.projectRole = 'admin';
       return true;
     }
 
@@ -97,6 +102,7 @@ export class DashboardAuthGuard implements CanActivate {
       });
     }
 
+    request.projectRole = assigned.role === 'admin' ? 'admin' : 'member';
     return true;
   }
 

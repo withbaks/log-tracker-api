@@ -16,10 +16,13 @@ import {
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrismaService } from '../prisma/prisma.service';
 
+export type ProjectRole = 'admin' | 'member';
+
 export type PublicProjectMember = {
   userId: string;
   email: string;
   name: string;
+  role: ProjectRole;
 };
 
 export type PublicProject = {
@@ -58,6 +61,7 @@ export class ProjectsService {
         data: {
           userId,
           projectId: created.id,
+          role: 'admin',
         },
       });
       return created;
@@ -103,6 +107,7 @@ export class ProjectsService {
     organizationId: string,
     projectId: string,
     targetUserId: string,
+    role: ProjectRole = 'member',
   ) {
     await this.requireInOrg(organizationId, projectId);
     const membership = await this.prisma.organizationMember.findUnique({
@@ -127,11 +132,40 @@ export class ProjectsService {
           projectId,
         },
       },
-      update: {},
+      update: { role },
       create: {
         userId: targetUserId,
         projectId,
+        role,
       },
+    });
+    return this.getById(organizationId, projectId);
+  }
+
+  async updateMemberRole(
+    organizationId: string,
+    projectId: string,
+    targetUserId: string,
+    role: ProjectRole,
+  ) {
+    await this.requireInOrg(organizationId, projectId);
+    const membership = await this.prisma.projectMember.findUnique({
+      where: {
+        userId_projectId: {
+          userId: targetUserId,
+          projectId,
+        },
+      },
+    });
+    if (!membership) {
+      throw new NotFoundException({
+        error: 'not_found',
+        message: 'That person is not assigned to this project.',
+      });
+    }
+    await this.prisma.projectMember.update({
+      where: { id: membership.id },
+      data: { role },
     });
     return this.getById(organizationId, projectId);
   }
@@ -274,6 +308,7 @@ export class ProjectsService {
       userId: row.userId,
       email: row.user.email,
       name: row.user.name,
+      role: row.role === 'admin' ? 'admin' : 'member',
     }));
   }
 

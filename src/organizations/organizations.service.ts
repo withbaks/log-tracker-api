@@ -27,6 +27,7 @@ export type PublicMember = {
 export type PublicInvite = {
   id: string;
   email: string;
+  role: OrgRole;
   createdAt: string;
 };
 
@@ -164,7 +165,12 @@ export class OrganizationsService {
     };
   }
 
-  async invite(userId: string, organizationId: string, email: string) {
+  async invite(
+    userId: string,
+    organizationId: string,
+    email: string,
+    role: OrgRole = 'member',
+  ) {
     await this.requireOwner(userId, organizationId);
     const existingMember = await this.prisma.organizationMember.findFirst({
       where: {
@@ -185,7 +191,7 @@ export class OrganizationsService {
         data: {
           userId: existingUser.id,
           organizationId,
-          role: 'member',
+          role,
         },
       });
       return this.getForUser(userId, organizationId);
@@ -195,8 +201,8 @@ export class OrganizationsService {
       where: {
         organizationId_email: { organizationId, email },
       },
-      update: {},
-      create: { organizationId, email },
+      update: { role },
+      create: { organizationId, email, role },
     });
     return this.getForUser(userId, organizationId);
   }
@@ -263,6 +269,45 @@ export class OrganizationsService {
     return this.getForUser(actorId, organizationId);
   }
 
+  async updateMemberRole(
+    actorId: string,
+    organizationId: string,
+    targetUserId: string,
+    role: OrgRole,
+  ) {
+    await this.requireOwner(actorId, organizationId);
+    const target = await this.prisma.organizationMember.findUnique({
+      where: {
+        userId_organizationId: {
+          userId: targetUserId,
+          organizationId,
+        },
+      },
+    });
+    if (!target) {
+      throw new NotFoundException({
+        error: 'not_found',
+        message: 'Member not found.',
+      });
+    }
+    if (this.asRole(target.role) === 'owner' && role !== 'owner') {
+      const owners = await this.prisma.organizationMember.count({
+        where: { organizationId, role: 'owner' },
+      });
+      if (owners <= 1) {
+        throw new ForbiddenException({
+          error: 'forbidden',
+          message: 'A team needs at least one owner.',
+        });
+      }
+    }
+    await this.prisma.organizationMember.update({
+      where: { id: target.id },
+      data: { role },
+    });
+    return this.getForUser(actorId, organizationId);
+  }
+
   ingestUrl(projectId: string): string {
     const base = this.config
       .getOrThrow<string>('PUBLIC_API_URL')
@@ -288,6 +333,7 @@ export class OrganizationsService {
       invites: invites.map((invite) => ({
         id: invite.id,
         email: invite.email,
+        role: this.asRole(invite.role),
         createdAt: invite.createdAt.toISOString(),
       })),
     };

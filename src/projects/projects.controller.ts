@@ -4,15 +4,17 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
 import { DashboardAuthGuard } from '../auth/dashboard-auth.guard';
 import { UserId } from '../auth/current-user.decorator';
-import { OwnerGuard } from '../auth/owner.guard';
+import { ProjectManageGuard } from '../auth/project-manage.guard';
 import { AssignMemberDto } from './dto/assign-member.dto';
 import { CreateProjectDto } from './dto/create-project.dto';
+import { UpdateProjectMemberDto } from './dto/update-project-member.dto';
 import { ProjectsService } from './projects.service';
 
 @Controller('organizations/:organizationId/projects')
@@ -47,6 +49,7 @@ export class ProjectsController {
   }
 
   @Post(':projectId/rotate-key')
+  @UseGuards(ProjectManageGuard)
   rotateKey(
     @Param('organizationId') organizationId: string,
     @Param('projectId') projectId: string,
@@ -63,17 +66,38 @@ export class ProjectsController {
   }
 
   @Post(':projectId/members')
-  @UseGuards(OwnerGuard)
+  @UseGuards(ProjectManageGuard)
   assign(
     @Param('organizationId') organizationId: string,
     @Param('projectId') projectId: string,
     @Body() body: AssignMemberDto,
   ) {
-    return this.projects.assignMember(organizationId, projectId, body.userId);
+    return this.projects.assignMember(
+      organizationId,
+      projectId,
+      body.userId,
+      body.role === 'admin' ? 'admin' : 'member',
+    );
+  }
+
+  @Patch(':projectId/members/:memberUserId')
+  @UseGuards(ProjectManageGuard)
+  updateMember(
+    @Param('organizationId') organizationId: string,
+    @Param('projectId') projectId: string,
+    @Param('memberUserId') memberUserId: string,
+    @Body() body: UpdateProjectMemberDto,
+  ) {
+    return this.projects.updateMemberRole(
+      organizationId,
+      projectId,
+      memberUserId,
+      body.role,
+    );
   }
 
   @Delete(':projectId/members/:memberUserId')
-  @UseGuards(OwnerGuard)
+  @UseGuards(ProjectManageGuard)
   removeMember(
     @Param('organizationId') organizationId: string,
     @Param('projectId') projectId: string,

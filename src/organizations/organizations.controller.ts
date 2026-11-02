@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -14,6 +15,7 @@ import { UserAuthGuard } from '../auth/user-auth.guard';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { InviteMemberDto } from './dto/invite-member.dto';
 import { OpenOrganizationDto } from './dto/open-organization.dto';
+import { UpdateMemberDto } from './dto/update-member.dto';
 import { OrganizationsService } from './organizations.service';
 
 @Controller('organizations')
@@ -63,7 +65,12 @@ export class OrganizationsController {
     @Param('organizationId') organizationId: string,
     @Body() body: InviteMemberDto,
   ) {
-    return this.organizations.invite(userId, organizationId, body.email);
+    return this.organizations.invite(
+      userId,
+      organizationId,
+      body.email,
+      body.role === 'owner' ? 'owner' : 'member',
+    );
   }
 
   @Delete(':organizationId/invites/:inviteId')
@@ -74,6 +81,22 @@ export class OrganizationsController {
     @Param('inviteId') inviteId: string,
   ) {
     return this.organizations.removeInvite(userId, organizationId, inviteId);
+  }
+
+  @Patch(':organizationId/members/:memberUserId')
+  @UseGuards(DashboardAuthGuard, OwnerGuard)
+  updateMember(
+    @UserId() userId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('memberUserId') memberUserId: string,
+    @Body() body: UpdateMemberDto,
+  ) {
+    return this.organizations.updateMemberRole(
+      userId,
+      organizationId,
+      memberUserId,
+      body.role,
+    );
   }
 
   @Delete(':organizationId/members/:memberUserId')

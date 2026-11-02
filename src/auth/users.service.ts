@@ -122,11 +122,13 @@ export class UsersService {
               organizationId: invite.organizationId,
             },
           },
-          update: {},
+          update: {
+            role: invite.role === 'owner' ? 'owner' : 'member',
+          },
           create: {
             userId,
             organizationId: invite.organizationId,
-            role: 'member',
+            role: invite.role === 'owner' ? 'owner' : 'member',
           },
         });
       }
