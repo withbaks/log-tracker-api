@@ -1,5 +1,12 @@
-import { Transform } from 'class-transformer';
-import { IsEmail, IsIn, IsOptional } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsArray,
+  IsEmail,
+  IsIn,
+  IsOptional,
+  ValidateNested,
+} from 'class-validator';
+import { ProjectAssignmentDto } from './project-assignment.dto';
 
 export class InviteMemberDto {
   @Transform(({ value }: { value: unknown }) =>
@@ -11,4 +18,10 @@ export class InviteMemberDto {
   @IsOptional()
   @IsIn(['owner', 'member'], { message: 'role must be owner or member.' })
   role?: 'owner' | 'member';
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ProjectAssignmentDto)
+  projects?: ProjectAssignmentDto[];
 }

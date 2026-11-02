@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -6,7 +7,13 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Organization, OrganizationInvite, Project, User } from '@prisma/client';
+import {
+  Organization,
+  OrganizationInvite,
+  Prisma,
+  Project,
+  User,
+} from '@prisma/client';
 import {
   apiKeyPrefix,
   apiKeysMatch,
@@ -16,12 +23,25 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 
 export type OrgRole = 'owner' | 'member';
+export type ProjectRole = 'admin' | 'member';
+
+export type PublicProjectAccess = {
+  projectId: string;
+  name: string;
+  role: ProjectRole;
+};
+
+export type ProjectAssignmentInput = {
+  projectId: string;
+  role?: ProjectRole;
+};
 
 export type PublicMember = {
   userId: string;
   email: string;
   name: string;
   role: OrgRole;
+  projects: PublicProjectAccess[];
 };
 
 export type PublicInvite = {
@@ -29,6 +49,7 @@ export type PublicInvite = {
   email: string;
   role: OrgRole;
   createdAt: string;
+  projects: PublicProjectAccess[];
 };
 
 export type PublicProjectSummary = {
@@ -142,9 +163,12 @@ export class OrganizationsService {
       role === 'owner'
         ? this.prisma.organizationInvite.findMany({
             where: { organizationId },
+            include: {
+              projects: { include: { project: { select: { id: true, name: true } } } },
+            },
             orderBy: { createdAt: 'desc' },
           })
-        : Promise.resolve([] as OrganizationInvite[]),
+        : Promise.resolve([]),
     ]);
     return this.toPublic(organization, projects, role, members, invites);
   }
@@ -170,8 +194,10 @@ export class OrganizationsService {
     organizationId: string,
     email: string,
     role: OrgRole = 'member',
+    projects: ProjectAssignmentInput[] = [],
   ) {
     await this.requireOwner(userId, organizationId);
+    const assignments = await this.resolveAssignments(organizationId, projects);
     const existingMember = await this.prisma.organizationMember.findFirst({
       where: {
         organizationId,
@@ -187,22 +213,28 @@ export class OrganizationsService {
 
     const existingUser = await this.prisma.user.findUnique({ where: { email } });
     if (existingUser) {
-      await this.prisma.organizationMember.create({
-        data: {
-          userId: existingUser.id,
-          organizationId,
-          role,
-        },
+      await this.prisma.$transaction(async (tx) => {
+        await tx.organizationMember.create({
+          data: {
+            userId: existingUser.id,
+            organizationId,
+            role,
+          },
+        });
+        await this.replaceUserProjects(tx, existingUser.id, organizationId, assignments);
       });
       return this.getForUser(userId, organizationId);
     }
 
-    await this.prisma.organizationInvite.upsert({
-      where: {
-        organizationId_email: { organizationId, email },
-      },
-      update: { role },
-      create: { organizationId, email, role },
+    await this.prisma.$transaction(async (tx) => {
+      const invite = await tx.organizationInvite.upsert({
+        where: {
+          organizationId_email: { organizationId, email },
+        },
+        update: { role },
+        create: { organizationId, email, role },
+      });
+      await this.replaceInviteProjects(tx, invite.id, assignments);
     });
     return this.getForUser(userId, organizationId);
   }
@@ -269,11 +301,47 @@ export class OrganizationsService {
     return this.getForUser(actorId, organizationId);
   }
 
+  async updateInvite(
+    userId: string,
+    organizationId: string,
+    inviteId: string,
+    patch: { role?: OrgRole; projects?: ProjectAssignmentInput[] },
+  ) {
+    await this.requireOwner(userId, organizationId);
+    const invite = await this.prisma.organizationInvite.findFirst({
+      where: { id: inviteId, organizationId },
+    });
+    if (!invite) {
+      throw new NotFoundException({
+        error: 'not_found',
+        message: 'Invite not found.',
+      });
+    }
+    if (!patch.role && !patch.projects) {
+      throw new BadRequestException({
+        error: 'invalid_payload',
+        message: 'Provide a role or project list to update.',
+      });
+    }
+    if (patch.role) {
+      await this.prisma.organizationInvite.update({
+        where: { id: inviteId },
+        data: { role: patch.role },
+      });
+    }
+    if (patch.projects) {
+      const assignments = await this.resolveAssignments(organizationId, patch.projects);
+      await this.replaceInviteProjects(this.prisma, inviteId, assignments);
+    }
+    return this.getForUser(userId, organizationId);
+  }
+
   async updateMemberRole(
     actorId: string,
     organizationId: string,
     targetUserId: string,
-    role: OrgRole,
+    role?: OrgRole,
+    projects?: ProjectAssignmentInput[],
   ) {
     await this.requireOwner(actorId, organizationId);
     const target = await this.prisma.organizationMember.findUnique({
@@ -290,7 +358,7 @@ export class OrganizationsService {
         message: 'Member not found.',
       });
     }
-    if (this.asRole(target.role) === 'owner' && role !== 'owner') {
+    if (role && this.asRole(target.role) === 'owner' && role !== 'owner') {
       const owners = await this.prisma.organizationMember.count({
         where: { organizationId, role: 'owner' },
       });
@@ -301,10 +369,22 @@ export class OrganizationsService {
         });
       }
     }
-    await this.prisma.organizationMember.update({
-      where: { id: target.id },
-      data: { role },
-    });
+    if (!role && !projects) {
+      throw new BadRequestException({
+        error: 'invalid_payload',
+        message: 'Provide a role or project list to update.',
+      });
+    }
+    if (role) {
+      await this.prisma.organizationMember.update({
+        where: { id: target.id },
+        data: { role },
+      });
+    }
+    if (projects) {
+      const assignments = await this.resolveAssignments(organizationId, projects);
+      await this.replaceUserProjects(this.prisma, targetUserId, organizationId, assignments);
+    }
     return this.getForUser(actorId, organizationId);
   }
 
@@ -320,7 +400,15 @@ export class OrganizationsService {
     projects: Project[],
     role: OrgRole,
     members: PublicMember[],
-    invites: OrganizationInvite[],
+    invites: Array<
+      OrganizationInvite & {
+        projects?: Array<{
+          projectId: string;
+          role: string;
+          project: { id: string; name: string };
+        }>;
+      }
+    >,
   ): PublicOrganization {
     return {
       id: organization.id,
@@ -335,6 +423,11 @@ export class OrganizationsService {
         email: invite.email,
         role: this.asRole(invite.role),
         createdAt: invite.createdAt.toISOString(),
+        projects: (invite.projects ?? []).map((row) => ({
+          projectId: row.project.id,
+          name: row.project.name,
+          role: this.asProjectRole(row.role),
+        })),
       })),
     };
   }
@@ -392,25 +485,118 @@ export class OrganizationsService {
   }
 
   async listMembers(organizationId: string): Promise<PublicMember[]> {
-    const rows = await this.prisma.organizationMember.findMany({
-      where: { organizationId },
-      include: { user: true },
-      orderBy: { createdAt: 'asc' },
-    });
-    return rows.map((row) => this.toMember(row.user, this.asRole(row.role)));
+    const [rows, assignments] = await Promise.all([
+      this.prisma.organizationMember.findMany({
+        where: { organizationId },
+        include: { user: true },
+        orderBy: { createdAt: 'asc' },
+      }),
+      this.prisma.projectMember.findMany({
+        where: { project: { organizationId } },
+        include: { project: { select: { id: true, name: true } } },
+      }),
+    ]);
+    const byUser = new Map<string, PublicProjectAccess[]>();
+    for (const row of assignments) {
+      const list = byUser.get(row.userId) ?? [];
+      list.push({
+        projectId: row.project.id,
+        name: row.project.name,
+        role: this.asProjectRole(row.role),
+      });
+      byUser.set(row.userId, list);
+    }
+    return rows.map((row) =>
+      this.toMember(row.user, this.asRole(row.role), byUser.get(row.userId) ?? []),
+    );
   }
 
-  toMember(user: User, role: OrgRole): PublicMember {
+  toMember(user: User, role: OrgRole, projects: PublicProjectAccess[] = []): PublicMember {
     return {
       userId: user.id,
       email: user.email,
       name: user.name,
       role,
+      projects,
     };
   }
 
   asRole(role: string): OrgRole {
     return role === 'owner' ? 'owner' : 'member';
+  }
+
+  asProjectRole(role: string): ProjectRole {
+    return role === 'admin' ? 'admin' : 'member';
+  }
+
+  private async resolveAssignments(
+    organizationId: string,
+    projects: ProjectAssignmentInput[],
+  ): Promise<Array<{ projectId: string; role: ProjectRole }>> {
+    if (projects.length === 0) {
+      return [];
+    }
+    const unique = new Map<string, ProjectRole>();
+    for (const item of projects) {
+      unique.set(item.projectId, item.role === 'admin' ? 'admin' : 'member');
+    }
+    const ids = [...unique.keys()];
+    const rows = await this.prisma.project.findMany({
+      where: { organizationId, id: { in: ids } },
+      select: { id: true },
+    });
+    if (rows.length !== ids.length) {
+      throw new NotFoundException({
+        error: 'not_found',
+        message: 'One of those projects is not on this team.',
+      });
+    }
+    return ids.map((projectId) => ({
+      projectId,
+      role: unique.get(projectId) ?? 'member',
+    }));
+  }
+
+  private async replaceInviteProjects(
+    db: Prisma.TransactionClient | PrismaService,
+    inviteId: string,
+    assignments: Array<{ projectId: string; role: ProjectRole }>,
+  ) {
+    await db.organizationInviteProject.deleteMany({ where: { inviteId } });
+    if (assignments.length === 0) {
+      return;
+    }
+    await db.organizationInviteProject.createMany({
+      data: assignments.map((item) => ({
+        inviteId,
+        projectId: item.projectId,
+        role: item.role,
+      })),
+    });
+  }
+
+  private async replaceUserProjects(
+    db: Prisma.TransactionClient | PrismaService,
+    userId: string,
+    organizationId: string,
+    assignments: Array<{ projectId: string; role: ProjectRole }>,
+  ) {
+    await db.projectMember.deleteMany({
+      where: {
+        userId,
+        project: { organizationId },
+      },
+    });
+    if (assignments.length === 0) {
+      return;
+    }
+    await db.projectMember.createMany({
+      data: assignments.map((item) => ({
+        userId,
+        projectId: item.projectId,
+        role: item.role,
+      })),
+    });
   }
 
   private async visibleProjects(

@@ -108,6 +108,7 @@ export class UsersService {
   private async acceptInvites(userId: string, email: string) {
     const invites = await this.prisma.organizationInvite.findMany({
       where: { email },
+      include: { projects: true },
     });
     if (invites.length === 0) {
       return;
@@ -131,6 +132,24 @@ export class UsersService {
             role: invite.role === 'owner' ? 'owner' : 'member',
           },
         });
+        for (const assignment of invite.projects) {
+          await tx.projectMember.upsert({
+            where: {
+              userId_projectId: {
+                userId,
+                projectId: assignment.projectId,
+              },
+            },
+            update: {
+              role: assignment.role === 'admin' ? 'admin' : 'member',
+            },
+            create: {
+              userId,
+              projectId: assignment.projectId,
+              role: assignment.role === 'admin' ? 'admin' : 'member',
+            },
+          });
+        }
       }
       await tx.organizationInvite.deleteMany({ where: { email } });
     });

@@ -15,6 +15,7 @@ import { UserAuthGuard } from '../auth/user-auth.guard';
 import { CreateOrganizationDto } from './dto/create-organization.dto';
 import { InviteMemberDto } from './dto/invite-member.dto';
 import { OpenOrganizationDto } from './dto/open-organization.dto';
+import { UpdateInviteDto } from './dto/update-invite.dto';
 import { UpdateMemberDto } from './dto/update-member.dto';
 import { OrganizationsService } from './organizations.service';
 
@@ -70,7 +71,22 @@ export class OrganizationsController {
       organizationId,
       body.email,
       body.role === 'owner' ? 'owner' : 'member',
+      body.projects ?? [],
     );
+  }
+
+  @Patch(':organizationId/invites/:inviteId')
+  @UseGuards(DashboardAuthGuard, OwnerGuard)
+  updateInvite(
+    @UserId() userId: string,
+    @Param('organizationId') organizationId: string,
+    @Param('inviteId') inviteId: string,
+    @Body() body: UpdateInviteDto,
+  ) {
+    return this.organizations.updateInvite(userId, organizationId, inviteId, {
+      role: body.role,
+      projects: body.projects,
+    });
   }
 
   @Delete(':organizationId/invites/:inviteId')
@@ -96,6 +112,7 @@ export class OrganizationsController {
       organizationId,
       memberUserId,
       body.role,
+      body.projects,
     );
   }
 

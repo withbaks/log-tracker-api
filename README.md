@@ -36,7 +36,7 @@ The API listens on `http://localhost:3001` by default.
 | `JWT_SECRET` | Signs dashboard session tokens |
 | `API_KEY_PEPPER` | Mixed into API key hashes |
 
-Never put API keys, peppers, or JWTs in logs or client-visible error messages. The server stores only a SHA-256 hash of each access key and project API key.
+Never put API keys, peppers, or JWTs in logs or client-visible error messages. The server stores only a SHA-256 hash of each access key and project API key. Alert webhook URLs and WhatsApp tokens are stored encrypted with `API_KEY_PEPPER`.
 
 ## HTTP contract
 
@@ -67,9 +67,18 @@ Send `Authorization: Bearer <dashboardToken>`:
 - `POST /organizations/:organizationId/projects`
 - `GET /organizations/:organizationId/projects/:projectId`
 - `GET /organizations/:organizationId/projects/:projectId/stats`
+- `GET /organizations/:organizationId/projects/:projectId/alerts`
+- `POST /organizations/:organizationId/projects/:projectId/alerts/destinations`
+- `DELETE /organizations/:organizationId/projects/:projectId/alerts/destinations/:destinationId`
+- `PATCH /organizations/:organizationId/projects/:projectId/alerts/rules/:kind`
 - `POST /organizations/:organizationId/projects/:projectId/rotate-key`
 - `GET /organizations/:organizationId/projects/:projectId/logs`
 - `GET /organizations/:organizationId/projects/:projectId/logs/:logId`
+- `GET /organizations/:organizationId/projects/:projectId/checks`
+- `POST /organizations/:organizationId/projects/:projectId/checks`
+- `POST /organizations/:organizationId/projects/:projectId/checks/:checkId/run`
+- `POST /organizations/:organizationId/projects/:projectId/checks/:checkId/pressure`
+- `POST /organizations/:organizationId/projects/:projectId/checks/:checkId/scan`
 
 Creating a project returns a one-time ingest API key (`ltk_...`) and ingest URL.
 
@@ -89,9 +98,21 @@ Body can be one object, an array, or `{ "logs": [ ... ] }`.
   "level": "info",
   "message": "server started",
   "service": "api",
-  "metadata": { "requestId": "abc123" }
+  "metadata": {
+    "requestId": "abc123",
+    "durationMs": 42,
+    "statusCode": 200,
+    "route": "/health",
+    "cpu": 12,
+    "rssMb": 180,
+    "event": "auth.fail"
+  }
 }
 ```
+
+Optional health keys (`durationMs`, `statusCode`, `route`, `cpu`, `rssMb` or `memoryMb`, `event`) can also sit at the top level of the log. Stats, suggestions, and Discord/Slack/WhatsApp alerts use them when present. `event` values that matter: `auth.fail`, `rate_limited`, `cors.reject`, `scan.probe`.
+
+Saved checks only call URLs the owner stored. Pressure runs cap at 1, 5, or 20 concurrent and 200 requests. Deploy scans read response headers. None of this is an open relay.
 
 If `timestamp` is missing, the server uses the current time. If `level` is missing, it defaults to `info`. `message` is required. Allowed levels: `debug`, `info`, `warn`, `error`, `fatal`.
 

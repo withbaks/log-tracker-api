@@ -1,4 +1,11 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from 'crypto';
 
 const API_KEY_PREFIX = 'ltk_';
 const ORG_KEY_PREFIX = 'lto_';
@@ -48,6 +55,35 @@ export function verifyPassword(password: string, stored: string): boolean {
     return false;
   }
   return timingSafeEqual(next, previous);
+}
+
+export function encryptSecret(plain: string, pepper: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', secretKey(pepper), iv);
+  const encrypted = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptSecret(stored: string, pepper: string): string {
+  const [ivHex, tagHex, dataHex] = stored.split(':');
+  if (!ivHex || !tagHex || !dataHex) {
+    throw new Error('Secret is malformed.');
+  }
+  const decipher = createDecipheriv(
+    'aes-256-gcm',
+    secretKey(pepper),
+    Buffer.from(ivHex, 'hex'),
+  );
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(dataHex, 'hex')),
+    decipher.final(),
+  ]).toString('utf8');
+}
+
+function secretKey(pepper: string): Buffer {
+  return createHash('sha256').update(`webhook:${pepper}`).digest();
 }
 
 export function extractApiKey(

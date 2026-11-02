@@ -64,6 +64,40 @@ export class LogsService {
     };
   }
 
+  async appendInternal(
+    projectId: string,
+    entry: {
+      level: string;
+      message: string;
+      service: string;
+      metadata?: Record<string, unknown>;
+    },
+  ): Promise<PublicLog> {
+    const now = new Date();
+    const row = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.logEntry.create({
+        data: {
+          projectId,
+          timestamp: now,
+          receivedAt: now,
+          level: entry.level,
+          message: entry.message,
+          service: entry.service,
+          metadata: JSON.stringify(entry.metadata ?? {}),
+        },
+      });
+      await tx.project.update({
+        where: { id: projectId },
+        data: {
+          lastLogAt: now,
+          logCount: { increment: 1 },
+        },
+      });
+      return created;
+    });
+    return this.toPublic(row);
+  }
+
   async getOne(projectId: string, logId: string): Promise<PublicLog> {
     const row = await this.prisma.logEntry.findFirst({
       where: { id: logId, projectId },

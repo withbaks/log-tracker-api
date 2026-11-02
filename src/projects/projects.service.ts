@@ -15,6 +15,7 @@ import {
 } from '../common/crypto';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { buildPulse } from './pulse';
 
 export type ProjectRole = 'admin' | 'member';
 
@@ -185,7 +186,7 @@ export class ProjectsService {
   async stats(organizationId: string, projectId: string) {
     const project = await this.requireInOrg(organizationId, projectId);
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const [services, lastReceived, levelRows, recent] = await Promise.all([
+    const [services, lastReceived, levelRows, recent, checkRows] = await Promise.all([
       this.prisma.logEntry.findMany({
         where: { projectId },
         distinct: ['service'],
@@ -204,7 +205,13 @@ export class ProjectsService {
       }),
       this.prisma.logEntry.findMany({
         where: { projectId, receivedAt: { gte: since } },
-        select: { receivedAt: true, level: true },
+        select: { receivedAt: true, level: true, metadata: true },
+        orderBy: { receivedAt: 'desc' },
+        take: 3000,
+      }),
+      this.prisma.probeCheck.findMany({
+        where: { projectId },
+        select: { enabled: true, lastOk: true },
       }),
     ]);
 
@@ -245,6 +252,10 @@ export class ProjectsService {
     ).length;
 
     const lastReceivedAt = lastReceived?.receivedAt ?? project.lastLogAt;
+    const pulse = buildPulse(recent, Date.now(), lastReceivedAt);
+    const failingChecks = checkRows.filter(
+      (row) => row.enabled && row.lastOk === false,
+    ).length;
     return {
       logCount: project.logCount,
       lastLogAt: project.lastLogAt?.toISOString() ?? null,
@@ -255,6 +266,11 @@ export class ProjectsService {
       last24h,
       last24hErrors,
       hours,
+      checks: {
+        total: checkRows.length,
+        failing: failingChecks,
+      },
+      ...pulse,
     };
   }
 

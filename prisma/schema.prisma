@@ -44,15 +44,28 @@ model OrganizationMember {
 }
 
 model OrganizationInvite {
-  id             String       @id @default(cuid())
+  id             String                       @id @default(cuid())
   organizationId String
   email          String
-  role           String       @default("member")
-  createdAt      DateTime     @default(now())
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           String                       @default("member")
+  createdAt      DateTime                     @default(now())
+  organization   Organization                 @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  projects       OrganizationInviteProject[]
 
   @@unique([organizationId, email])
   @@index([email])
+}
+
+model OrganizationInviteProject {
+  id        String              @id @default(cuid())
+  inviteId  String
+  projectId String
+  role      String              @default("member")
+  invite    OrganizationInvite  @relation(fields: [inviteId], references: [id], onDelete: Cascade)
+  project   Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([inviteId, projectId])
+  @@index([inviteId])
 }
 
 model Project {
@@ -68,6 +81,12 @@ model Project {
   updatedAt      DateTime        @updatedAt
   logs           LogEntry[]
   members        ProjectMember[]
+  inviteAccess   OrganizationInviteProject[]
+  alertDestinations AlertDestination[]
+  alertRules        AlertRule[]
+  checks            ProbeCheck[]
+  pressureRuns      PressureRun[]
+  deployScans       DeployScan[]
 
   @@index([organizationId])
 }
@@ -83,6 +102,94 @@ model ProjectMember {
 
   @@unique([userId, projectId])
   @@index([projectId])
+}
+
+model AlertDestination {
+  id        String   @id @default(cuid())
+  projectId String
+  kind      String
+  urlCipher String
+  urlPrefix String
+  createdAt DateTime @default(now())
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+model AlertRule {
+  id           String    @id @default(cuid())
+  projectId    String
+  kind         String
+  enabled      Boolean   @default(true)
+  threshold    Float
+  lastFiredAt  DateTime?
+  lastDigestAt DateTime?
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, kind])
+  @@index([projectId])
+}
+
+model ProbeCheck {
+  id              String        @id @default(cuid())
+  projectId       String
+  name            String
+  method          String        @default("GET")
+  url             String
+  headers         String        @default("{}")
+  body            String        @default("")
+  expectHeader    String        @default("")
+  expectValue     String        @default("")
+  expectJsonPath  String        @default("")
+  expectJsonValue String        @default("")
+  expectedStatus  Int           @default(200)
+  intervalSeconds Int           @default(300)
+  enabled         Boolean       @default(true)
+  lastRunAt       DateTime?
+  lastOk          Boolean?
+  lastStatusCode  Int?
+  lastDurationMs  Int?
+  createdAt       DateTime      @default(now())
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pressureRuns    PressureRun[]
+  deployScans     DeployScan[]
+
+  @@index([projectId])
+  @@index([enabled, lastRunAt])
+}
+
+model PressureRun {
+  id              String     @id @default(cuid())
+  projectId       String
+  checkId         String
+  concurrency     Int
+  durationSeconds Int
+  status          String     @default("running")
+  requests        Int        @default(0)
+  errors          Int        @default(0)
+  p50             Float?
+  p95             Float?
+  rps             Float?
+  breakingAt      Int?
+  summary         String     @default("")
+  createdAt       DateTime   @default(now())
+  finishedAt      DateTime?
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  check           ProbeCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+}
+
+model DeployScan {
+  id        String     @id @default(cuid())
+  projectId String
+  checkId   String
+  items     String
+  createdAt DateTime   @default(now())
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  check     ProbeCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
 }
 
 model LogEntry {

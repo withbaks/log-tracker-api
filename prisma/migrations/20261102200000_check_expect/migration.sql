@@ -1,0 +1,4 @@
+ALTER TABLE "ProbeCheck" ADD COLUMN "expectHeader" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "ProbeCheck" ADD COLUMN "expectValue" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "ProbeCheck" ADD COLUMN "expectJsonPath" TEXT NOT NULL DEFAULT '';
+ALTER TABLE "ProbeCheck" ADD COLUMN "expectJsonValue" TEXT NOT NULL DEFAULT '';

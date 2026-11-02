@@ -1,0 +1,1 @@
+ALTER TABLE "ProbeCheck" ADD COLUMN "body" TEXT NOT NULL DEFAULT '';

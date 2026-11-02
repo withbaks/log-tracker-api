@@ -9,7 +9,9 @@ import {
   MAX_SERVICE_LENGTH,
   type LogLevel,
 } from '../common/constants';
+import { AlertsService } from '../alerts/alerts.service';
 import { extractApiKey } from '../common/crypto';
+import { normalizeMetadata } from '../common/metadata';
 import { fieldError, invalidPayload } from '../common/validation';
 import { LogsService, type PublicLog } from '../logs/logs.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -31,6 +33,7 @@ export class IngestService {
     private readonly prisma: PrismaService,
     private readonly projects: ProjectsService,
     private readonly logs: LogsService,
+    private readonly alerts: AlertsService,
   ) {}
 
   async ingest(
@@ -83,6 +86,12 @@ export class IngestService {
       `accepted ${created.length} log(s) for project ${project.id}`,
     );
 
+    void this.alerts.evaluateProject(project.id).catch((error: unknown) => {
+      this.logger.warn(
+        `alert evaluation failed for ${project.id}: ${error instanceof Error ? error.message : 'unknown'}`,
+      );
+    });
+
     return {
       accepted: created.length,
       items: created.map((row) => this.logs.toPublic(row)),
@@ -128,7 +137,7 @@ export class IngestService {
     const level = this.parseLevel(record.level, prefix);
     const timestamp = this.parseTimestamp(record.timestamp, prefix);
     const service = this.parseService(record.service, prefix);
-    const metadata = this.parseMetadata(record.metadata, prefix);
+    const metadata = this.parseMetadata(record, prefix);
 
     return { message, level, timestamp, service, metadata };
   }
@@ -229,16 +238,14 @@ export class IngestService {
     return service;
   }
 
-  private parseMetadata(value: unknown, prefix: string): string {
-    if (value === undefined || value === null) {
-      return '{}';
-    }
-    if (typeof value !== 'object' || Array.isArray(value)) {
+  private parseMetadata(record: Record<string, unknown>, prefix: string): string {
+    const value = record.metadata;
+    if (value !== undefined && value !== null && (typeof value !== 'object' || Array.isArray(value))) {
       throw invalidPayload('Log entry is malformed.', [
         fieldError(`${prefix}.metadata`, 'metadata must be a JSON object.'),
       ]);
     }
-    const serialized = JSON.stringify(value);
+    const { serialized } = normalizeMetadata(value, record);
     if (serialized.length > MAX_METADATA_BYTES) {
       throw invalidPayload('Log entry is malformed.', [
         fieldError(

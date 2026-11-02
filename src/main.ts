@@ -40,7 +40,7 @@ async function bootstrap() {
       .filter(Boolean),
     credentials: true,
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Api-Key'],
-    methods: ['GET', 'POST', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
   });
   app.useGlobalPipes(
     new ValidationPipe({
