@@ -1,0 +1,42 @@
+name: corvid
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+
+permissions:
+  contents: write        # /fix-ci and /resolve push commits
+  pull-requests: write
+  issues: write
+  actions: read          # read failed job logs
+  checks: read
+
+concurrency:
+  group: corvid-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  corvid:
+    # Comment commands only start a run for the owner, members and collaborators.
+    # corvid checks write access again before acting; this skips runs for everyone else.
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      (github.event_name == 'pull_request' ||
+       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association))
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: withbaks/corvid@v1
+        with:
+          openai_api_key: ${{ secrets.OPENAI_API_KEY }}
+          # The low-cost model while trying corvid out; remove for the default (gpt-5.5).
+          review_model: gpt-5.4-mini
+          security_model: gpt-5.4-mini
