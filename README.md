@@ -82,6 +82,15 @@ Send `Authorization: Bearer <dashboardToken>`:
 
 Creating a project returns a one-time ingest API key (`ltk_...`) and ingest URL.
 
+### Read keys
+
+A project can have one read-only key (`ltr_...`) for tools such as CI or a code review bot. Team owners and project admins manage it:
+
+- `POST /organizations/:organizationId/projects/:projectId/read-key` creates or replaces the key and returns it once as `newReadKey`
+- `DELETE /organizations/:organizationId/projects/:projectId/read-key` revokes it
+
+Send it as `Authorization: Bearer ltr_...`. It works only for that project's `GET .../logs`, `GET .../logs/:logId` and `GET .../stats`. It can't ingest logs, change settings, see other projects, or make any non-GET request. The server stores only a hash. Project responses include `readKey: { prefix, createdAt, lastUsedAt }` or `null`, and `lastUsedAt` updates at most every five minutes.
+
 Log query params: `q`, `level`, `service`, `from`, `to`, `cursor`, `limit`.
 
 ### Ingest logs

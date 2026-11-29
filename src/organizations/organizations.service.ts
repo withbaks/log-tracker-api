@@ -58,6 +58,11 @@ export type PublicProjectSummary = {
   name: string;
   ingestUrl: string;
   apiKeyPrefix: string;
+  readKey: {
+    prefix: string;
+    createdAt: string;
+    lastUsedAt: string | null;
+  } | null;
   lastLogAt: string | null;
   logCount: number;
   createdAt: string;
@@ -439,6 +444,14 @@ export class OrganizationsService {
       name: project.name,
       ingestUrl: this.ingestUrl(project.id),
       apiKeyPrefix: project.apiKeyPrefix,
+      readKey:
+        project.readKeyPrefix && project.readKeyCreatedAt
+          ? {
+              prefix: project.readKeyPrefix,
+              createdAt: project.readKeyCreatedAt.toISOString(),
+              lastUsedAt: project.readKeyLastUsedAt?.toISOString() ?? null,
+            }
+          : null,
       lastLogAt: project.lastLogAt?.toISOString() ?? null,
       logCount: project.logCount,
       createdAt: project.createdAt.toISOString(),

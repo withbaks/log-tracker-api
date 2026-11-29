@@ -8,7 +8,6 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { SkipThrottle } from '@nestjs/throttler';
 import { DashboardAuthGuard } from '../auth/dashboard-auth.guard';
 import { UserId } from '../auth/current-user.decorator';
 import { ProjectManageGuard } from '../auth/project-manage.guard';
@@ -39,13 +38,22 @@ export class ProjectsController {
     return this.projects.getById(organizationId, projectId);
   }
 
-  @SkipThrottle()
-  @Get(':projectId/stats')
-  stats(
+  @Post(':projectId/read-key')
+  @UseGuards(ProjectManageGuard)
+  createReadKey(
     @Param('organizationId') organizationId: string,
     @Param('projectId') projectId: string,
   ) {
-    return this.projects.stats(organizationId, projectId);
+    return this.projects.createReadKey(organizationId, projectId);
+  }
+
+  @Delete(':projectId/read-key')
+  @UseGuards(ProjectManageGuard)
+  revokeReadKey(
+    @Param('organizationId') organizationId: string,
+    @Param('projectId') projectId: string,
+  ) {
+    return this.projects.revokeReadKey(organizationId, projectId);
   }
 
   @Post(':projectId/rotate-key')

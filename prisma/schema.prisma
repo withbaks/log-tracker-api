@@ -75,6 +75,10 @@ model Project {
   name           String
   apiKeyHash     String          @unique
   apiKeyPrefix   String
+  readKeyHash       String?   @unique
+  readKeyPrefix     String?
+  readKeyCreatedAt  DateTime?
+  readKeyLastUsedAt DateTime?
   lastLogAt      DateTime?
   logCount       Int             @default(0)
   createdAt      DateTime        @default(now())

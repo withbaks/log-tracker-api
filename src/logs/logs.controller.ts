@@ -1,11 +1,11 @@
 import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { SkipThrottle } from '@nestjs/throttler';
-import { DashboardAuthGuard } from '../auth/dashboard-auth.guard';
 import { ProjectsService } from '../projects/projects.service';
+import { ReadAccessGuard } from '../projects/read-access.guard';
 import { LogsService } from './logs.service';
 
 @Controller('organizations/:organizationId/projects/:projectId/logs')
-@UseGuards(DashboardAuthGuard)
+@UseGuards(ReadAccessGuard)
 @SkipThrottle()
 export class LogsController {
   constructor(

@@ -9,9 +9,19 @@ import {
 
 const API_KEY_PREFIX = 'ltk_';
 const ORG_KEY_PREFIX = 'lto_';
+const READ_KEY_PREFIX = 'ltr_';
 
 export function generateApiKey(): string {
   return `${API_KEY_PREFIX}${randomBytes(24).toString('base64url')}`;
+}
+
+/** Read-only project key: lets tools like CI read logs and stats, never write or manage. */
+export function generateReadKey(): string {
+  return `${READ_KEY_PREFIX}${randomBytes(24).toString('base64url')}`;
+}
+
+export function isReadKey(token: string): boolean {
+  return token.startsWith(READ_KEY_PREFIX);
 }
 
 export function generateOrgKey(): string {

@@ -11,6 +11,7 @@ import {
   apiKeyPrefix,
   apiKeysMatch,
   generateApiKey,
+  generateReadKey,
   hashApiKey,
 } from '../common/crypto';
 import { OrganizationsService } from '../organizations/organizations.service';
@@ -97,6 +98,71 @@ export class ProjectsService {
       ...(await this.toPublic(project)),
       apiKey,
     };
+  }
+
+  /** Creates or replaces the project's read-only key. The key is shown once. */
+  async createReadKey(organizationId: string, projectId: string) {
+    await this.requireInOrg(organizationId, projectId);
+    const readKey = generateReadKey();
+    const project = await this.prisma.project.update({
+      where: { id: projectId },
+      data: {
+        readKeyHash: this.hash(readKey),
+        readKeyPrefix: apiKeyPrefix(readKey),
+        readKeyCreatedAt: new Date(),
+        readKeyLastUsedAt: null,
+      },
+    });
+    return {
+      ...(await this.toPublic(project)),
+      newReadKey: readKey,
+    };
+  }
+
+  async revokeReadKey(organizationId: string, projectId: string) {
+    await this.requireInOrg(organizationId, projectId);
+    const project = await this.prisma.project.update({
+      where: { id: projectId },
+      data: {
+        readKeyHash: null,
+        readKeyPrefix: null,
+        readKeyCreatedAt: null,
+        readKeyLastUsedAt: null,
+      },
+    });
+    return this.toPublic(project);
+  }
+
+  /**
+   * Checks a read-only key against the project in the URL. The key must belong
+   * to that exact project and team; it grants nothing else.
+   */
+  async authenticateReadKey(
+    organizationId: string,
+    projectId: string,
+    readKey: string,
+  ): Promise<Project> {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, organizationId },
+    });
+    if (
+      !project?.readKeyHash ||
+      !apiKeysMatch(this.hash(readKey), project.readKeyHash)
+    ) {
+      throw new UnauthorizedException({
+        error: 'invalid_read_key',
+        message: 'Read key is invalid or was revoked.',
+      });
+    }
+    // Record use at most every few minutes so polling doesn't write on every request.
+    const last = project.readKeyLastUsedAt?.getTime() ?? 0;
+    if (Date.now() - last > 5 * 60 * 1000) {
+      await this.prisma.project.update({
+        where: { id: project.id },
+        data: { readKeyLastUsedAt: new Date() },
+      });
+    }
+    return project;
   }
 
   async listMembers(organizationId: string, projectId: string) {
