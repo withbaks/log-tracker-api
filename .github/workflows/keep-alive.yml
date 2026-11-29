@@ -1,6 +1,10 @@
 # Pings the Render health route so a Free web service does not spin down
 # after about 15 minutes idle. Uses almost all 750 Free instance hours if it
 # runs 24/7. GitHub pauses scheduled workflows after 60 days with no repo activity.
+#
+# A single curl --max-time dies during a cold start (often 50s or more, and
+# sometimes a 502 while the instance is still booting). This waits out that
+# window instead of failing the job.
 name: Keep Render awake
 
 on:
@@ -8,27 +12,50 @@ on:
     - cron: "*/10 * * * *"
   workflow_dispatch:
 
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - name: GET /health
         env:
           URL: ${{ secrets.RENDER_HEALTH_URL }}
         run: |
-          if [ -z "$URL" ]; then
-            echo "Set repo secret RENDER_HEALTH_URL to https://<api-service>.onrender.com/health"
-            exit 1
-          fi
-          echo "Pinging ${URL}"
-          curl -fsS \
-            --retry 8 \
-            --retry-delay 10 \
-            --retry-all-errors \
-            --connect-timeout 20 \
-            --max-time 90 \
-            -A "Mozilla/5.0 (compatible; ProdTruthKeepAlive/1.0)" \
-            "${URL}"
-          echo
-          echo "Render ping ok"
+          set -eu
+          url="${URL:-https://log-tracker-api.onrender.com/health}"
+          echo "Pinging ${url}"
+          deadline=$((SECONDS + 540))
+          delay=8
+          last_code="000"
+          while true; do
+            set +e
+            last_code="$(curl -sS -o /tmp/health.json -w "%{http_code}" \
+              --http1.1 --ipv4 \
+              --connect-timeout 20 --max-time 90 \
+              -A "Mozilla/5.0 (compatible; ProdTruthKeepAlive/1.0)" \
+              "$url")"
+            curl_status=$?
+            set -e
+            if [ "$curl_status" -eq 0 ] && [ "$last_code" = "200" ] \
+              && grep -q '"status"[[:space:]]*:[[:space:]]*"ok"' /tmp/health.json 2>/dev/null; then
+              cat /tmp/health.json
+              echo
+              echo "Render ping ok"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "Render did not become healthy in time. last_http=${last_code} curl=${curl_status}"
+              cat /tmp/health.json 2>/dev/null || true
+              echo
+              exit 1
+            fi
+            echo "Waiting for Render (http ${last_code}, curl ${curl_status}). retry in ${delay}s"
+            sleep "$delay"
+            if [ "$delay" -lt 20 ]; then
+              delay=$((delay + 4))
+            fi
+          done
